@@ -19,7 +19,7 @@ async def health_check(settings: Settings = Depends(get_app_settings)) -> Health
         status="ok",
         service=settings.app_name,
         version=__version__,
-        phase=10,
+        phase=11,
     )
 
 

@@ -97,6 +97,18 @@ class Settings(BaseSettings):
             self.jwt_secret_key = secrets.token_urlsafe(32)
         return self
 
+    @field_validator("database_url", mode="before")
+    @classmethod
+    def _normalize_database_url(cls, value: object) -> object:
+        if not isinstance(value, str):
+            return value
+        raw = value.strip()
+        if raw.startswith("postgres://"):
+            return "postgresql+asyncpg://" + raw[len("postgres://") :]
+        if raw.startswith("postgresql://"):
+            return "postgresql+asyncpg://" + raw[len("postgresql://") :]
+        return raw
+
     @field_validator("telegram_allowed_user_ids", "telegram_admin_user_ids", mode="before")
     @classmethod
     def _parse_int_list(cls, value: object) -> list[int]:
@@ -111,9 +123,13 @@ class Settings(BaseSettings):
 
     @property
     def sync_database_url(self) -> str:
-        """Convert asyncpg URL to psycopg sync URL for Alembic and Celery workers."""
+        """Convert asyncpg or standard Postgres URL to psycopg sync URL for Alembic and Celery."""
         if self.database_url.startswith("postgresql+asyncpg://"):
             return self.database_url.replace("postgresql+asyncpg://", "postgresql+psycopg://", 1)
+        if self.database_url.startswith("postgresql://"):
+            return self.database_url.replace("postgresql://", "postgresql+psycopg://", 1)
+        if self.database_url.startswith("postgres://"):
+            return self.database_url.replace("postgres://", "postgresql+psycopg://", 1)
         return self.database_url
 
     @property

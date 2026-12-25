@@ -10,7 +10,11 @@ const __dirname = path.dirname(__filename);
 
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = '0.0.0.0';
-const BACKEND_URL = (process.env.BACKEND_URL || '').trim().replace(/\/+$/, '');
+const rawBackendUrl = (process.env.BACKEND_URL || '').trim().replace(/\/+$/, '');
+const BACKEND_URL =
+  rawBackendUrl && !/^https?:\/\//i.test(rawBackendUrl)
+    ? `http://${rawBackendUrl}`
+    : rawBackendUrl;
 
 const rawJwtSecret = (process.env.JWT_SECRET_KEY || '').trim();
 const JWT_SECRET =
@@ -676,7 +680,7 @@ async function startServer(): Promise<void> {
   app.use(express.json({ limit: '1mb' }));
 
   app.get('/health', (_req, res) => {
-    res.json({ ok: true, status: 'ok', service: 'ScoutAI', phase: 10 });
+    res.json({ ok: true, status: 'ok', service: 'ScoutAI', phase: 11 });
   });
 
   if (BACKEND_URL) {
@@ -686,10 +690,13 @@ async function startServer(): Promise<void> {
         const headers: Record<string, string> = {};
         if (req.headers.authorization) headers.Authorization = req.headers.authorization;
         if (req.headers['content-type']) headers['Content-Type'] = String(req.headers['content-type']);
+        const hasBody =
+          !['GET', 'HEAD'].includes(req.method) &&
+          (Boolean(req.headers['content-type']) || (req.body && Object.keys(req.body).length > 0));
         const upstream = await fetch(target, {
           method: req.method,
           headers,
-          body: ['GET', 'HEAD'].includes(req.method) ? undefined : JSON.stringify(req.body),
+          body: hasBody ? JSON.stringify(req.body) : undefined,
         });
         const buf = Buffer.from(await upstream.arrayBuffer());
         res.status(upstream.status);
