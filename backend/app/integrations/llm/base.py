@@ -16,7 +16,7 @@ class LLMUsage(BaseModel):
     """Token accounting metadata for an LLM call."""
 
     provider: str = "gemini"
-    model: str = "gemini-helium"
+    model: str = "gemini-3.5-flash-lite"
     input_tokens: int = 0
     output_tokens: int = 0
     total_tokens: int = 0
@@ -36,7 +36,7 @@ class LLMProviderProtocol(Protocol):
         system_instruction: str,
         response_schema: type[SchemaT],
         model_name: str | None = None,
-        timeout_seconds: float = 20.0,
+        timeout_seconds: float = 30.0,
     ) -> tuple[SchemaT, LLMUsage]:
         ...
 
@@ -45,7 +45,7 @@ class LLMProviderProtocol(Protocol):
         texts: list[str],
         *,
         model_name: str | None = None,
-        timeout_seconds: float = 20.0,
+        timeout_seconds: float = 30.0,
     ) -> list[list[float]]:
         ...
 

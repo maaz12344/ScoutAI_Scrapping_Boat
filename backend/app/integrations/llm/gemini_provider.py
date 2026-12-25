@@ -16,9 +16,9 @@ SchemaT = TypeVar("SchemaT", bound=BaseModel)
 
 
 class GeminiLLMProvider:
-    """Calls Google Gemini (e.g., gemini-helium) with strict Pydantic JSON schemas."""
+    """Calls Google Gemini (e.g., gemini-3.5-flash-lite) with strict Pydantic JSON schemas."""
 
-    def __init__(self, api_key: str, default_model: str = "gemini-helium") -> None:
+    def __init__(self, api_key: str, default_model: str = "gemini-3.5-flash-lite") -> None:
         if not api_key.strip():
             raise ValueError("GEMINI_API_KEY is required for GeminiLLMProvider.")
         self._api_key = api_key.strip()
@@ -31,7 +31,7 @@ class GeminiLLMProvider:
         system_instruction: str,
         response_schema: type[SchemaT],
         model_name: str | None = None,
-        timeout_seconds: float = 20.0,
+        timeout_seconds: float = 30.0,
     ) -> tuple[SchemaT, LLMUsage]:
         target_model = model_name or self._default_model
 
@@ -71,15 +71,16 @@ class GeminiLLMProvider:
         try:
             return await asyncio.wait_for(asyncio.to_thread(_invoke_sync), timeout=timeout_seconds)
         except Exception as exc:
-            logger.warning("gemini_call_failed", model=target_model, error=str(exc))
-            raise LLMProviderError(f"Gemini request failed: {exc}") from exc
+            detail = str(exc) or repr(exc)
+            logger.warning("gemini_call_failed", model=target_model, error=detail)
+            raise LLMProviderError(f"Gemini request failed: {detail}") from exc
 
     async def embed_texts(
         self,
         texts: list[str],
         *,
         model_name: str | None = None,
-        timeout_seconds: float = 20.0,
+        timeout_seconds: float = 30.0,
     ) -> list[list[float]]:
         """Generate 768-dimension normalized embeddings via gemini-embedding-2."""
         if not texts:
@@ -109,5 +110,6 @@ class GeminiLLMProvider:
         try:
             return await asyncio.wait_for(asyncio.to_thread(_embed_sync), timeout=timeout_seconds)
         except Exception as exc:
-            logger.warning("gemini_embedding_failed", model=target_model, error=str(exc))
-            raise LLMProviderError(f"Gemini embedding request failed: {exc}") from exc
+            detail = str(exc) or repr(exc)
+            logger.warning("gemini_embedding_failed", model=target_model, error=detail)
+            raise LLMProviderError(f"Gemini embedding request failed: {detail}") from exc

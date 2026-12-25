@@ -32,7 +32,7 @@ class IntentAgent:
     def __init__(
         self,
         llm_provider: LLMProviderProtocol,
-        model_name: str = "gemini-helium",
+        model_name: str = "gemini-3.5-flash-lite",
     ) -> None:
         self._llm = llm_provider
         self._fallback = DeterministicFallbackLLMProvider()
@@ -57,7 +57,7 @@ class IntentAgent:
                 system_instruction=INTENT_SYSTEM_INSTRUCTION,
                 response_schema=IntentOutput,
                 model_name=self._model_name,
-                timeout_seconds=10.0,
+                timeout_seconds=15.0,
             )
         except LLMProviderError as exc:
             logger.warning("intent_agent_fallback", reason=str(exc))
@@ -141,7 +141,7 @@ class AnalysisAgent:
     def __init__(
         self,
         llm_provider: LLMProviderProtocol,
-        model_name: str = "gemini-helium",
+        model_name: str = "gemini-3.5-flash-lite",
     ) -> None:
         self._llm = llm_provider
         self._fallback = DeterministicFallbackLLMProvider()
@@ -166,7 +166,7 @@ class AnalysisAgent:
                 system_instruction=ANALYSIS_SYSTEM_INSTRUCTION,
                 response_schema=AnalysisOutput,
                 model_name=self._model_name,
-                timeout_seconds=25.0,
+                timeout_seconds=45.0,
             )
             analysis.token_usage = usage
             return analysis
@@ -207,7 +207,12 @@ class ReportingAgent:
 
         summary_text = (analysis.executive_summary if analysis else job.ai_summary) or ""
         if summary_text:
-            label = "AI-Generated Summary" if (analysis is None or analysis.is_ai_generated) else "Collection Summary"
+            is_ai = (
+                analysis.is_ai_generated
+                if analysis is not None
+                else bool((job.ai_insights or {}).get("is_ai_generated", True))
+            )
+            label = "AI-Generated Summary" if is_ai else "Collection Summary"
             sections.append(f"\n[{label}]\n{summary_text}")
 
         takeaways = analysis.key_takeaways if analysis else (job.ai_insights or {}).get("key_takeaways", [])

@@ -1329,7 +1329,7 @@ async function startServer(): Promise<void> {
       }));
 
       const geminiKey = (process.env.GEMINI_API_KEY || '').trim();
-      const model = (process.env.GEMINI_MODEL_ANALYSIS || 'gemini-helium').trim();
+      const model = (process.env.GEMINI_MODEL_ANALYSIS || 'gemini-3.5-flash-lite').trim();
       if (geminiKey) {
         try {
           const contextText = hits
@@ -1403,8 +1403,8 @@ async function startServer(): Promise<void> {
         llm: {
           provider: process.env.LLM_PROVIDER || 'gemini',
           configured: Boolean(gemini),
-          intent_model: process.env.GEMINI_MODEL_INTENT || 'gemini-helium',
-          analysis_model: process.env.GEMINI_MODEL_ANALYSIS || 'gemini-helium',
+          intent_model: process.env.GEMINI_MODEL_INTENT || 'gemini-3.5-flash-lite',
+          analysis_model: process.env.GEMINI_MODEL_ANALYSIS || 'gemini-3.5-flash-lite',
         },
         gmail: {
           enabled: false,

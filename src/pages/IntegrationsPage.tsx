@@ -41,7 +41,7 @@ export function IntegrationsPage() {
         </h2>
         <p className="text-sm text-slate-600 dark:text-slate-400">
           Provider: <span className="font-mono">{status?.llm.provider ?? 'gemini'}</span> · Model:{' '}
-          <span className="font-mono">{status?.llm.analysis_model ?? 'gemini-helium'}</span>
+          <span className="font-mono">{status?.llm.analysis_model ?? 'gemini-3.5-flash-lite'}</span>
         </p>
         <p className="text-xs text-slate-500 dark:text-slate-400">
           Status:{' '}

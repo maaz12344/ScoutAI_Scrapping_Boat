@@ -36,7 +36,7 @@ class RagService:
         job_repo: JobRepositoryProtocol,
         llm_provider: LLMProviderProtocol,
         embedding_model: str = "gemini-embedding-2",
-        qa_model: str = "gemini-helium",
+        qa_model: str = "gemini-3.5-flash-lite",
     ) -> None:
         self._embedding_repo = embedding_repo
         self._job_repo = job_repo

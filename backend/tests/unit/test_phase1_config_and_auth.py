@@ -23,8 +23,8 @@ def test_settings_parses_comma_separated_user_ids() -> None:
 def test_settings_defaults_to_gemini_and_bypassed_gmail() -> None:
     settings = Settings(gemini_api_key="AIza-test-key")
     assert settings.llm_provider == LLMProvider.GEMINI
-    assert settings.gemini_model_intent == "gemini-helium"
-    assert settings.gemini_model_analysis == "gemini-helium"
+    assert settings.gemini_model_intent == "gemini-3.5-flash-lite"
+    assert settings.gemini_model_analysis == "gemini-3.5-flash-lite"
     assert settings.gemini_model_embedding == "gemini-embedding-2"
     assert settings.is_llm_configured is True
     assert settings.gmail_enabled is False

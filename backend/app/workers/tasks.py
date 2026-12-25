@@ -430,7 +430,7 @@ def _build_worker_dependencies(settings: Settings) -> tuple[ScraperRegistry, Dat
 def execute_scraping_job_task(self: Any, job_id: int) -> dict[str, Any]:
     """Celery task executing a queued scraping job against PostgreSQL, pgvector, and Redis."""
     settings = get_settings()
-    configure_logging(settings.log_level)
+    configure_logging(settings.log_level, reset_root_handlers=False)
 
     engine = create_sync_db_engine(settings)
     session_factory = create_sync_session_factory(engine)
@@ -489,7 +489,7 @@ def execute_scraping_job_task(self: Any, job_id: int) -> dict[str, Any]:
 def poll_due_schedules_task(self: Any) -> dict[str, Any]:
     """Celery Beat periodic task evaluating due schedules and website monitors."""
     settings = get_settings()
-    configure_logging(settings.log_level)
+    configure_logging(settings.log_level, reset_root_handlers=False)
 
     engine = create_sync_db_engine(settings)
     session_factory = create_sync_session_factory(engine)

@@ -74,8 +74,8 @@ class Settings(BaseSettings):
     # LLM / Gemini configuration (Phase 5 & Phase 10)
     llm_provider: LLMProvider = LLMProvider.GEMINI
     gemini_api_key: str = ""
-    gemini_model_intent: str = "gemini-helium"
-    gemini_model_analysis: str = "gemini-helium"
+    gemini_model_intent: str = "gemini-3.5-flash-lite"
+    gemini_model_analysis: str = "gemini-3.5-flash-lite"
     gemini_model_embedding: str = "gemini-embedding-2"
 
     # Gmail OAuth integration (bypassed while GMAIL_ENABLED=false)

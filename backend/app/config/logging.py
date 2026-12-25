@@ -33,16 +33,17 @@ def _scrub_mapping(data: dict[str, Any]) -> dict[str, Any]:
     return sanitized
 
 
-def configure_logging(log_level: str = "INFO") -> None:
+def configure_logging(log_level: str = "INFO", *, reset_root_handlers: bool = True) -> None:
     """Configure stdlib and structlog for JSON structured output."""
     numeric_level = getattr(logging, log_level.upper(), logging.INFO)
 
-    logging.basicConfig(
-        format="%(message)s",
-        stream=sys.stdout,
-        level=numeric_level,
-        force=True,
-    )
+    if reset_root_handlers:
+        logging.basicConfig(
+            format="%(message)s",
+            stream=sys.stdout,
+            level=numeric_level,
+            force=True,
+        )
 
     structlog.configure(
         processors=[
