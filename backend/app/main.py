@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
+from typing import cast
 
 from fastapi import FastAPI
 from sqlalchemy import inspect
@@ -19,22 +21,56 @@ from app.integrations.llm.base import LLMProviderProtocol, build_llm_provider
 from app.repositories.embedding_repository import (
     EmbeddingRepositoryProtocol,
     InMemoryEmbeddingRepository,
+    SQLAlchemyEmbeddingRepository,
 )
-from app.repositories.job_repository import InMemoryJobRepository, JobRepositoryProtocol
+from app.repositories.job_repository import (
+    InMemoryJobRepository,
+    JobRepositoryProtocol,
+    SQLAlchemyJobRepository,
+)
 from app.repositories.schedule_repository import (
     InMemoryScheduleRepository,
     ScheduleRepositoryProtocol,
+    SQLAlchemyScheduleRepository,
 )
-from app.repositories.source_repository import InMemorySourceRepository, SourceRepositoryProtocol
+from app.repositories.scoped_proxy import ScopedRepoProxy
+from app.repositories.source_repository import (
+    InMemorySourceRepository,
+    SQLAlchemySourceRepository,
+    SourceRepositoryProtocol,
+)
+from app.repositories.sqlalchemy_user_repository import SQLAlchemyUserRepository
 from app.repositories.user_repository import InMemoryUserRepository, UserRepositoryProtocol
 from app.scrapers.url_validator import URLSecurityValidator
 from app.services.auth_service import TelegramAuthService
-from app.services.job_service import CeleryTaskDispatcher, JobService, TaskDispatcherProtocol
+from app.services.job_service import (
+    CeleryTaskDispatcher,
+    InlineBackgroundTaskDispatcher,
+    JobService,
+    TaskDispatcherProtocol,
+)
 from app.services.local_auth_service import LocalAuthService
 from app.services.rag_service import RagService
 from app.telegram_bot.bot import build_telegram_application
+from app.workers.tasks import run_inline_due_schedules
 
 logger = get_logger(__name__)
+
+
+async def _inline_scheduler_loop(settings: Settings, session_factory: object) -> None:
+    """Periodic schedule evaluator when WORKER_MODE=inline (Render Free Tier)."""
+    while True:
+        await asyncio.sleep(60)
+        try:
+            await asyncio.to_thread(
+                run_inline_due_schedules,
+                settings=settings,
+                session_factory=session_factory,
+            )
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            logger.warning("inline_scheduler_tick_failed", error=str(exc) or repr(exc))
 
 
 def create_app(
@@ -73,7 +109,10 @@ def create_app(
                     logger.info("fastapi_using_postgresql")
                 else:
                     candidate_engine.dispose()
-                    logger.warning("fastapi_fallback_in_memory", reason="users table missing; run alembic upgrade head")
+                    logger.warning(
+                        "fastapi_fallback_in_memory",
+                        reason="users table missing; run alembic upgrade head",
+                    )
         except Exception as exc:
             logger.warning("fastapi_fallback_in_memory", reason=str(exc) or repr(exc))
 
@@ -82,9 +121,24 @@ def create_app(
     resolved_source_repo = source_repo or InMemorySourceRepository()
     resolved_schedule_repo = schedule_repo or InMemoryScheduleRepository()
     resolved_embedding_repo = embedding_repo or InMemoryEmbeddingRepository()
-    resolved_dispatcher = dispatcher or CeleryTaskDispatcher(resolved_settings)
     resolved_llm = llm_provider or build_llm_provider(resolved_settings)
     url_validator = URLSecurityValidator()
+
+    if dispatcher is not None:
+        resolved_dispatcher = dispatcher
+    elif resolved_settings.worker_mode == "inline":
+        resolved_dispatcher = InlineBackgroundTaskDispatcher(
+            resolved_settings,
+            session_factory=db_session_factory,
+            fallback_repos={
+                "user_repo": resolved_user_repo,
+                "job_repo": resolved_job_repo,
+                "source_repo": resolved_source_repo,
+                "embedding_repo": resolved_embedding_repo,
+            },
+        )
+    else:
+        resolved_dispatcher = CeleryTaskDispatcher(resolved_settings)
 
     auth_service = TelegramAuthService(settings=resolved_settings, user_repo=resolved_user_repo)
     local_auth_service = LocalAuthService(settings=resolved_settings, user_repo=resolved_user_repo)
@@ -112,17 +166,68 @@ def create_app(
     @asynccontextmanager
     async def lifespan(fastapi_app: FastAPI) -> AsyncIterator[None]:
         telegram_app = None
+        scheduler_task: asyncio.Task[None] | None = None
+
         if (
             resolved_settings.is_telegram_configured
             and resolved_settings.telegram_mode == TelegramMode.WEBHOOK
         ):
+            if db_session_factory is not None:
+                tg_user_repo = cast(
+                    UserRepositoryProtocol,
+                    ScopedRepoProxy(db_session_factory, SQLAlchemyUserRepository, auto_commit=True),
+                )
+                tg_job_repo = cast(
+                    JobRepositoryProtocol,
+                    ScopedRepoProxy(db_session_factory, SQLAlchemyJobRepository, auto_commit=True),
+                )
+                tg_source_repo = cast(
+                    SourceRepositoryProtocol,
+                    ScopedRepoProxy(db_session_factory, SQLAlchemySourceRepository),
+                )
+                tg_schedule_repo = cast(
+                    ScheduleRepositoryProtocol,
+                    ScopedRepoProxy(db_session_factory, SQLAlchemyScheduleRepository, auto_commit=True),
+                )
+                tg_embedding_repo = cast(
+                    EmbeddingRepositoryProtocol,
+                    ScopedRepoProxy(db_session_factory, SQLAlchemyEmbeddingRepository, auto_commit=True),
+                )
+            else:
+                tg_user_repo = resolved_user_repo
+                tg_job_repo = resolved_job_repo
+                tg_source_repo = resolved_source_repo
+                tg_schedule_repo = resolved_schedule_repo
+                tg_embedding_repo = resolved_embedding_repo
+
+            tg_auth_service = TelegramAuthService(settings=resolved_settings, user_repo=tg_user_repo)
+            tg_job_service = JobService(
+                job_repo=tg_job_repo,
+                url_validator=url_validator,
+                dispatcher=resolved_dispatcher,
+            )
+            tg_rag_service = RagService(
+                embedding_repo=tg_embedding_repo,
+                job_repo=tg_job_repo,
+                llm_provider=resolved_llm,
+                embedding_model=resolved_settings.gemini_model_embedding,
+                qa_model=resolved_settings.gemini_model_analysis,
+            )
+            tg_orchestrator = ScoutAIAgentOrchestrator(
+                intent_agent=IntentAgent(
+                    llm_provider=resolved_llm,
+                    model_name=resolved_settings.gemini_model_intent,
+                ),
+                planning_agent=PlanningAgent(url_validator=url_validator),
+                source_discovery_agent=SourceDiscoveryAgent(source_repo=tg_source_repo),
+            )
             telegram_app = build_telegram_application(
                 settings=resolved_settings,
-                auth_service=auth_service,
-                job_service=job_service,
-                orchestrator=orchestrator,
-                schedule_repo=resolved_schedule_repo,
-                rag_service=rag_service,
+                auth_service=tg_auth_service,
+                job_service=tg_job_service,
+                orchestrator=tg_orchestrator,
+                schedule_repo=tg_schedule_repo,
+                rag_service=tg_rag_service,
             )
             await telegram_app.initialize()
             if resolved_settings.telegram_webhook_url:
@@ -133,6 +238,7 @@ def create_app(
             logger.info(
                 "telegram_app_initialized",
                 mode=resolved_settings.telegram_mode.value,
+                webhook_url=resolved_settings.telegram_webhook_url,
             )
         else:
             logger.info(
@@ -140,10 +246,20 @@ def create_app(
                 mode=resolved_settings.telegram_mode.value,
             )
 
+        if resolved_settings.worker_mode == "inline" and db_session_factory is not None:
+            scheduler_task = asyncio.create_task(
+                _inline_scheduler_loop(resolved_settings, db_session_factory)
+            )
+            logger.info("inline_scheduler_started")
+
         fastapi_app.state.telegram_app = telegram_app
         try:
             yield
         finally:
+            if scheduler_task is not None:
+                scheduler_task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await scheduler_task
             if telegram_app is not None:
                 await telegram_app.shutdown()
             if db_engine is not None:

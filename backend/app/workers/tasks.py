@@ -47,8 +47,21 @@ logger = get_logger(__name__)
 CancellationCheckFn = Callable[[int], bool]
 
 
+_INLINE_CANCELLED_JOBS: set[int] = set()
+
+
 def _cancellation_key(job_id: int) -> str:
     return f"scoutai:cancel:{job_id}"
+
+
+def request_inline_cancel(job_id: int) -> None:
+    """Record cooperative cancellation signal in memory for inline worker mode."""
+    _INLINE_CANCELLED_JOBS.add(job_id)
+
+
+def is_inline_cancel_requested(job_id: int) -> bool:
+    """Check whether inline cancellation was requested for job_id."""
+    return job_id in _INLINE_CANCELLED_JOBS
 
 
 def set_redis_cancel_flag(redis_url: str, job_id: int, ttl_seconds: int = 3600) -> None:
@@ -524,3 +537,139 @@ def poll_due_schedules_task(self: Any) -> dict[str, Any]:
             )
     finally:
         engine.dispose()
+
+
+def run_inline_scraping_job(
+    job_id: int,
+    *,
+    settings: Settings,
+    session_factory: Any = None,
+    fallback_repos: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Execute a scraping job in-process (thread) when WORKER_MODE=inline."""
+    registry, processor, llm_provider, analysis_agent = _build_worker_dependencies(settings)
+    try:
+        if session_factory is not None:
+            with sync_session_scope(session_factory) as session:
+                job_repo: JobRepositoryProtocol = SQLAlchemyJobRepository(session, auto_commit=True)
+                source_repo: SourceRepositoryProtocol = SQLAlchemySourceRepository(session)
+                user_repo: UserRepositoryProtocol = SQLAlchemyUserRepository(session, auto_commit=True)
+                embedding_repo = SQLAlchemyEmbeddingRepository(session, auto_commit=True)
+                rag_service = RagService(
+                    embedding_repo=embedding_repo,
+                    job_repo=job_repo,
+                    llm_provider=llm_provider,
+                    embedding_model=settings.gemini_model_embedding,
+                    qa_model=settings.gemini_model_analysis,
+                )
+                final_job = asyncio.run(
+                    run_job_execution_pipeline(
+                        job_id,
+                        job_repo=job_repo,
+                        source_repo=source_repo,
+                        scraper_registry=registry,
+                        processor=processor,
+                        analysis_agent=analysis_agent,
+                        rag_service=rag_service,
+                        is_cancelled_fn=is_inline_cancel_requested,
+                    )
+                )
+                if final_job is not None:
+                    results = job_repo.list_results(job_id=job_id, user_id=final_job.user_id, limit=10)
+                    user = user_repo.get_by_id(final_job.user_id)
+                    if user is not None and user.telegram_user_id and user.preferences.notify_on_complete:
+                        session.add(
+                            Notification(
+                                user_id=user.id,
+                                job_id=final_job.id,
+                                channel=NotificationChannel.TELEGRAM,
+                                status=NotificationStatus.SENT,
+                                recipient=str(user.telegram_user_id),
+                                subject=f"Job #{final_job.id} {final_job.status.value}",
+                                payload_preview=(final_job.ai_summary or "")[:400],
+                                sent_at=datetime.now(timezone.utc),
+                            )
+                        )
+                    asyncio.run(_send_telegram_completion_notice(settings, user_repo, final_job, results))
+                    return {
+                        "job_id": job_id,
+                        "status": final_job.status.value,
+                        "total_found": final_job.total_found,
+                    }
+                return {"job_id": job_id, "status": "MISSING"}
+
+        repos = fallback_repos or {}
+        if not {"job_repo", "source_repo", "user_repo", "embedding_repo"}.issubset(repos):
+            return {"job_id": job_id, "status": "SKIPPED_NO_REPOS"}
+        rag_service = RagService(
+            embedding_repo=repos["embedding_repo"],
+            job_repo=repos["job_repo"],
+            llm_provider=llm_provider,
+            embedding_model=settings.gemini_model_embedding,
+            qa_model=settings.gemini_model_analysis,
+        )
+        final_job = asyncio.run(
+            run_job_execution_pipeline(
+                job_id,
+                job_repo=repos["job_repo"],
+                source_repo=repos["source_repo"],
+                scraper_registry=registry,
+                processor=processor,
+                analysis_agent=analysis_agent,
+                rag_service=rag_service,
+                is_cancelled_fn=is_inline_cancel_requested,
+            )
+        )
+        if final_job is not None:
+            results = repos["job_repo"].list_results(
+                job_id=job_id, user_id=final_job.user_id, limit=10
+            )
+            asyncio.run(
+                _send_telegram_completion_notice(settings, repos["user_repo"], final_job, results)
+            )
+            return {
+                "job_id": job_id,
+                "status": final_job.status.value,
+                "total_found": final_job.total_found,
+            }
+        return {"job_id": job_id, "status": "MISSING"}
+    except Exception as exc:
+        logger.error("inline_job_execution_failed", job_id=job_id, error=str(exc) or repr(exc))
+        return {"job_id": job_id, "status": "ERROR"}
+    finally:
+        _INLINE_CANCELLED_JOBS.discard(job_id)
+
+
+def run_inline_due_schedules(
+    *,
+    settings: Settings,
+    session_factory: Any,
+) -> dict[str, Any]:
+    """Evaluate due Phase 9 schedules in-process when WORKER_MODE=inline."""
+    registry, processor, llm_provider, analysis_agent = _build_worker_dependencies(settings)
+    with sync_session_scope(session_factory) as session:
+        schedule_repo = SQLAlchemyScheduleRepository(session, auto_commit=True)
+        job_repo = SQLAlchemyJobRepository(session, auto_commit=True)
+        source_repo = SQLAlchemySourceRepository(session)
+        user_repo = SQLAlchemyUserRepository(session, auto_commit=True)
+        embedding_repo = SQLAlchemyEmbeddingRepository(session, auto_commit=True)
+        rag_service = RagService(
+            embedding_repo=embedding_repo,
+            job_repo=job_repo,
+            llm_provider=llm_provider,
+            embedding_model=settings.gemini_model_embedding,
+            qa_model=settings.gemini_model_analysis,
+        )
+        return asyncio.run(
+            run_due_schedules_pipeline(
+                schedule_repo=schedule_repo,
+                job_repo=job_repo,
+                source_repo=source_repo,
+                user_repo=user_repo,
+                scraper_registry=registry,
+                processor=processor,
+                analysis_agent=analysis_agent,
+                rag_service=rag_service,
+                settings=settings,
+            )
+        )

@@ -6,14 +6,14 @@
 
 ---
 
-## One-Click Deploy to Render
+## One-Click Deploy to Render (Free Tier Ready)
 
-This repository includes a full production [`render.yaml`](render.yaml) Blueprint covering:
-- Managed PostgreSQL 16 (`scoutai-db` with `pgvector`)
-- Key Value / Redis (`scoutai-redis`)
-- FastAPI Backend (`scoutai-backend` with automatic `alembic upgrade head` pre-deploy)
-- React Admin Dashboard (`scoutai-frontend`)
-- Celery Worker (`scoutai-worker`), Celery Beat (`scoutai-beat`), and Telegram Bot (`scoutai-bot`)
+This repository includes a Free-Tier [`render.yaml`](render.yaml) Blueprint (zero paid worker instances required):
+- Free PostgreSQL 16 (`scoutai-db` with `pgvector`)
+- Free FastAPI Backend (`scoutai-backend` running migrations, Telegram webhook, and `WORKER_MODE=inline` background jobs/schedules)
+- Free React Admin Dashboard (`scoutai-frontend`)
+
+*(If you want dedicated paid Celery workers, Redis Key Value, and a separate polling bot container later, deploy [`render.production.yaml`](render.production.yaml).)*
 
 Once pushed to GitHub, open:
 

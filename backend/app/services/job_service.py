@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from typing import Protocol
+import threading
+from typing import Any, Protocol
+
+from sqlalchemy.orm import Session, sessionmaker
 
 from app.config.logging import get_logger
 from app.config.settings import Settings
@@ -13,7 +16,11 @@ from app.schemas.job import JobCreateRequest, ScrapedResultRecord, ScrapingJobRe
 from app.schemas.user import UserProfile
 from app.scrapers.url_validator import URLSecurityValidator
 from app.workers.celery_app import celery_app
-from app.workers.tasks import set_redis_cancel_flag
+from app.workers.tasks import (
+    request_inline_cancel,
+    run_inline_scraping_job,
+    set_redis_cancel_flag,
+)
 
 logger = get_logger(__name__)
 
@@ -48,6 +55,39 @@ class CeleryTaskDispatcher:
                 celery_app.control.revoke(celery_task_id, terminate=False)
             except Exception as exc:
                 logger.warning("celery_revoke_failed", job_id=job_id, error=str(exc))
+
+
+class InlineBackgroundTaskDispatcher:
+    """Runs scraping jobs in background daemon threads (for Render Free Tier without workers)."""
+
+    def __init__(
+        self,
+        settings: Settings,
+        *,
+        session_factory: sessionmaker[Session] | None = None,
+        fallback_repos: dict[str, Any] | None = None,
+    ) -> None:
+        self._settings = settings
+        self._session_factory = session_factory
+        self._fallback_repos = fallback_repos
+
+    def enqueue_scraping_job(self, job_id: int) -> str:
+        thread = threading.Thread(
+            target=run_inline_scraping_job,
+            args=(job_id,),
+            kwargs={
+                "settings": self._settings,
+                "session_factory": self._session_factory,
+                "fallback_repos": self._fallback_repos,
+            },
+            daemon=True,
+            name=f"scoutai-inline-job-{job_id}",
+        )
+        thread.start()
+        return f"inline-{job_id}"
+
+    def revoke_job(self, job_id: int, celery_task_id: str | None) -> None:  # noqa: ARG002
+        request_inline_cancel(job_id)
 
 
 class JobService:

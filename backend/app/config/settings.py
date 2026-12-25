@@ -5,7 +5,7 @@ from __future__ import annotations
 from enum import Enum
 from functools import lru_cache
 import secrets
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
@@ -64,12 +64,14 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+asyncpg://scoutai:scoutai@postgres:5432/scoutai"
     database_echo: bool = False
 
-    # Redis & Celery configuration (Phase 4)
+    # Redis & Celery configuration (Phase 4 & Render Free Tier inline mode)
+    worker_mode: Literal["celery", "inline"] = "celery"
     redis_url: str = "redis://redis:6379/0"
     celery_broker_url: str = "redis://redis:6379/0"
     celery_result_backend: str = "redis://redis:6379/1"
     celery_task_soft_time_limit: int = Field(default=120, ge=30, le=600)
     celery_task_time_limit: int = Field(default=150, ge=45, le=900)
+    render_external_url: str = ""
 
     # LLM / Gemini configuration (Phase 5 & Phase 10)
     llm_provider: LLMProvider = LLMProvider.GEMINI
@@ -95,6 +97,14 @@ class Settings(BaseSettings):
         key = self.jwt_secret_key.strip()
         if not key or key.startswith("replace-with"):
             self.jwt_secret_key = secrets.token_urlsafe(32)
+        if (
+            self.telegram_mode == TelegramMode.WEBHOOK
+            and not self.telegram_webhook_url.strip()
+            and self.render_external_url.strip()
+        ):
+            self.telegram_webhook_url = (
+                f"{self.render_external_url.strip().rstrip('/')}/api/v1/telegram/webhook"
+            )
         return self
 
     @field_validator("database_url", mode="before")
