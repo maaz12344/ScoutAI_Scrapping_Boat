@@ -72,10 +72,10 @@ async def test_upcoming_command_and_natural_language_ack(auth_service: TelegramA
     handlers = TelegramCommandHandlers(auth_service=auth_service)
     ctx = SimpleNamespace(args=[])
 
-    search_update = _make_update(1002, "/search AI news")
-    await handlers.upcoming_command(search_update, ctx)
-    assert "Phase 2" in search_update.effective_message.reply_text.call_args.args[0]
+    email_update = _make_update(1002, "/email report")
+    await handlers.upcoming_command(email_update, ctx)
+    assert "Phase 6" in email_update.effective_message.reply_text.call_args.args[0]
 
     nl_update = _make_update(1002, "Find the latest 10 articles about AI")
     await handlers.natural_language(nl_update, ctx)
-    assert "Phase 5" in nl_update.effective_message.reply_text.call_args.args[0]
+    assert "/search" in nl_update.effective_message.reply_text.call_args.args[0]

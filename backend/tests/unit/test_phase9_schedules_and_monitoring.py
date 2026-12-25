@@ -41,7 +41,7 @@ class _FakeAdapter:
                     source_name=source.name,
                     title="Monitored Page",
                     url=query.target_url or "https://example.com/status",
-                    raw_excerpt=self.body_text,
+                    raw_text=self.body_text,
                 )
             ],
         )
