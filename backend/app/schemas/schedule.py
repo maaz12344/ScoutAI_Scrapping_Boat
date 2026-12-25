@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 
 from pydantic import BaseModel, Field
 
-from app.database.models import ScheduledJobType
+from app.schemas.enums import ScheduledJobType
 
 
 class ScheduleCreateRequest(BaseModel):

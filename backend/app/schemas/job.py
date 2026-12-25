@@ -7,7 +7,7 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
-from app.database.models import JobStatus, JobType
+from app.schemas.enums import JobStatus, JobType
 
 
 class JobCreateRequest(BaseModel):

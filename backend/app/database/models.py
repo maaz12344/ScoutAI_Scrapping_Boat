@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from enum import Enum
 from typing import Any
 
 from pgvector.sqlalchemy import Vector
@@ -25,52 +24,16 @@ from sqlalchemy.dialects.postgresql import INET, JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database.base import Base, TimestampMixin
-from app.schemas.scraping import AdapterType
-from app.schemas.user import UserRole
-
-
-class JobType(str, Enum):
-    """Supported scraping job operation types."""
-
-    SEARCH = "search"
-    SCRAPE = "scrape"
-    NEWS = "news"
-    MONITOR = "monitor"
-    SCHEDULED = "scheduled"
-
-
-class JobStatus(str, Enum):
-    """7-state background job lifecycle."""
-
-    PENDING = "PENDING"
-    QUEUED = "QUEUED"
-    RUNNING = "RUNNING"
-    COMPLETED = "COMPLETED"
-    PARTIALLY_COMPLETED = "PARTIALLY_COMPLETED"
-    FAILED = "FAILED"
-    CANCELLED = "CANCELLED"
-
-
-class IntegrationStatus(str, Enum):
-    ACTIVE = "active"
-    EXPIRED = "expired"
-    REVOKED = "revoked"
-
-
-class ScheduledJobType(str, Enum):
-    RESEARCH = "research"
-    MONITOR = "monitor"
-
-
-class NotificationChannel(str, Enum):
-    TELEGRAM = "telegram"
-    GMAIL = "gmail"
-
-
-class NotificationStatus(str, Enum):
-    PENDING = "pending"
-    SENT = "sent"
-    FAILED = "failed"
+from app.schemas.enums import (
+    AdapterType,
+    IntegrationStatus,
+    JobStatus,
+    JobType,
+    NotificationChannel,
+    NotificationStatus,
+    ScheduledJobType,
+    UserRole,
+)
 
 
 class User(TimestampMixin, Base):

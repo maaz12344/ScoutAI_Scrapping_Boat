@@ -3,19 +3,11 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from enum import Enum
 from typing import Any
 
 from pydantic import BaseModel, Field
 
-
-class AdapterType(str, Enum):
-    """Supported scraper adapter implementations."""
-
-    API = "api"
-    RSS = "rss"
-    BS4 = "bs4"
-    PLAYWRIGHT = "playwright"
+from app.schemas.enums import AdapterType
 
 
 class SourceConfig(BaseModel):
