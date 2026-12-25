@@ -8,6 +8,7 @@ from typing import Any
 from pydantic import BaseModel, Field
 
 from app.schemas.enums import JobStatus, JobType
+from app.schemas.scraping import NormalizedResult
 
 
 class JobCreateRequest(BaseModel):
@@ -63,3 +64,10 @@ class ScrapedResultRecord(BaseModel):
     published_at: datetime | None = None
     collected_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     is_duplicate: bool = False
+
+
+class ScrapedResultInput(NormalizedResult):
+    """Normalized result input payload where source_slug defaults to 'custom'."""
+
+    source_slug: str = "custom"
+    raw_excerpt: str = ""

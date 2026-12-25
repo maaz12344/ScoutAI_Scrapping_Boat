@@ -1,7 +1,12 @@
 """Pydantic v2 data transfer schemas."""
 
 from app.schemas.common import HealthResponse, ReadinessResponse
-from app.schemas.job import JobCreateRequest, ScrapedResultRecord, ScrapingJobRecord
+from app.schemas.job import (
+    JobCreateRequest,
+    ScrapedResultInput,
+    ScrapedResultRecord,
+    ScrapingJobRecord,
+)
 from app.schemas.scraping import (
     AdapterType,
     NormalizedResult,
@@ -24,6 +29,7 @@ __all__ = [
     "RawScrapedItem",
     "ReadinessResponse",
     "ScrapeQuery",
+    "ScrapedResultInput",
     "ScrapedResultRecord",
     "ScrapingJobRecord",
     "SourceAdapterResult",
